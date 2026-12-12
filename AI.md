@@ -29,6 +29,7 @@ template changes, creating new repos) is NOT in this file — it lives in the
 | 6 | README.md standard layout |
 | 7 | CI/CD workflows |
 | 8 | Verification & commit |
+| 9 | Examples from real repos |
 
 ---
 
@@ -67,6 +68,12 @@ The Docker Hub push org is always `casjaysdev` regardless of where the repo is c
 8. **Only `root/`, `tmp/`, and `usr/` may exist at `rootfs/` top level** (PART 1).
 9. **Maintenance runs through the `dockersrc-bootstrap` agent** — do not improvise the
    update procedure from memory.
+10. **Output streams and exit codes** — every script under `rootfs/` (setup, entrypoint,
+   init.d, bin) writes errors, warnings and usage to stderr (`>&2`) and requested output to
+   stdout, and every non-zero exit has a one-line reason on stderr. Exit codes: `0` success,
+   `1` general error, `2` usage, `69` unavailable (unsupported arch or OS, missing tool,
+   download failed), `75` temporary failure, `77` permission denied, `78` invalid
+   configuration (sysexits.h for `65`-`78`); `__script_exit N` takes the same codes.
 
 ---
 
@@ -186,7 +193,9 @@ the templates change.
 - No `tini_provider` stage, no `COPY --from=tini_provider` line.
 
 Both are identical apart from `ENTRYPOINT`. OCI labels, `ENV HOSTNAME`, and
-`VOLUME`/`EXPOSE`/`HEALTHCHECK` are the same in both.
+`EXPOSE`/`HEALTHCHECK` are the same in both. Neither declares `VOLUME` — `dockersrc`
+images are toolchain/distro base images, not persistent services, so there is no
+`/config`/`/data` (or any other) mount point to reserve (see "Volumes" below).
 
 ## OCI label standard
 
@@ -534,8 +543,15 @@ fi
 
 ## Volumes
 
-- `/config` — persistent configuration
-- `/data` — persistent application data
+`dockersrc/{name}` images never declare `VOLUME` — they are toolchain/distro base
+images (OS repos, `go`/`rust`/`android` toolchains), not long-running services with
+state to persist. No Dockerfile in this repo family ships a `VOLUME` instruction,
+including for directories that look stateful (module caches, package caches,
+GOPATH-style tool directories) — those are build-time/runtime cache locations
+owned by the image, not user data. `/config` and `/data` persistent-volume
+mount points belong to `casjaysdevdocker/{name}` app repos only (see
+`CASJAYSDEVDOCKER.md` → "Volumes"), which run an actual service `FROM
+casjaysdev/{name}`.
 
 ---
 
@@ -627,7 +643,7 @@ cd "$HOME/Projects/github/dockersrc/{name}" && buildx all
 `Dockerfile`; versioned variants get `build.{ver}.yml` (named `Build and Push {ver}`, no
 schedule trigger, fixed version tag only). All actions are SHA-pinned — never tag-pinned.
 
-- **Triggers:** `push` to `main`, monthly schedule, `workflow_dispatch`
+- **Triggers:** `push` to `main`, a schedule every 3 days (`cron: "0 0 */3 * *"`, UTC; no monthly schedule), `workflow_dispatch`
 - **Registry strategy:** always logs in to the Gitea registry via the auto-provided
   `GITEA_TOKEN`; conditionally logs in to Docker Hub when `vars.DOCKER_USERNAME` is set
   (`vars.DOCKER_USERNAME` + `secrets.DOCKER_PASSWORD`; `vars.DOCKER_REGISTRY` overrides
@@ -651,6 +667,8 @@ come from `gen-dockerfile actions`.
 # PART 8: VERIFICATION & COMMIT
 
 ## Syntax gates
+
+Every unit of work must pass all applicable local verification gates before commit, regardless of task type or files changed. Fix failures and rerun the affected gates until they pass; CI being absent or filtered never waives local verification.
 
 Every touched script must pass before commit:
 
@@ -687,7 +705,7 @@ git status --porcelain
 git diff --stat
 ```
 
-Write `.git/COMMIT_MESS` from the actual diff — subject ≤64 chars, body as
+Write `.git/COMMIT_MESS` from the actual diff — subject ≤64 chars that names the actual change (never a status line such as "all todo items completed"), body as
 `- path: change` bullets covering every changed file. Then:
 
 ```bash
@@ -696,3 +714,80 @@ gitcommit --dir "$(git rev-parse --show-toplevel)" all
 
 `git commit` / `git push` directly are forbidden. Never commit with a failing syntax
 gate.
+
+## Project Memory (.claude/memory/)
+
+Durable, repo-specific knowledge discovered during work on this image — a template
+quirk, a base-image gotcha, a decision on why something deviates from the generated
+default — belongs in `.claude/memory/`, not only in a commit message or chat. Committed
+to the repo, not gitignored. One markdown file per topic, YAML frontmatter (`name`,
+`description`, `type: project`), indexed by `.claude/memory/MEMORY.md`, read on demand.
+Same credential-masking rule as everywhere else — never store secrets. `~/.claude/**`
+(global) stays read-only, deployed only via `claudemgr/config`'s `install.sh`;
+`.claude/memory/` here is read/write in this repo directly.
+
+---
+
+# PART 9: EXAMPLES FROM REAL REPOS
+
+Real excerpts from live `dockersrc` repos, showing how the conventions look in
+practice. Use these as reference patterns — do not copy them verbatim into other
+repos; adapt names, paths, and versions.
+
+## 9.1 — Non-stub `05-custom.sh` (toolchain install, from `dockersrc/go`)
+
+A base/toolchain repo owns its `05-custom.sh` when it installs anything beyond
+packages. The go repo (221 lines) shows the full pattern: env block, helper
+functions, download with retries, verification, cleanup. Key excerpt:
+
+```bash
+# Set bash options
+set -eo pipefail
+[ "$DEBUGGER" = "on" ] && echo "Enabling debugging" && set -x$DEBUGGER_OPTIONS
+# Force IPv4 for all curl calls in this script — the base image IPv6 routing
+# intercepts *.github.com and presents a cert for casjay.in, causing SAN mismatch
+printf -- '-4\n' > /root/.curlrc
+# - - - - - - - - - - - - - - - - - - - - - - - - -
+# Set env variables
+VERSION="202607271500-git"
+CUSTOM_EXITCODE=0
+
+# Installation root for the Go distribution (not GOPATH)
+CUSTOM_GOINSTALL_DIR="/usr/local/go"
+# GOPATH: module cache, pkg index, user-installed binaries — build/runtime cache
+# owned by the image, not a persistent VOLUME (dockersrc images never declare one)
+CUSTOM_GOPATH_DIR="/usr/local/share/go"
+# Baked-in tool binaries land here so they are on the default PATH
+CUSTOM_GOBIN_DIR="/usr/local/bin"
+# Throwaway build cache used only during this image build layer
+CUSTOM_GOCACHE_BUILD="/tmp/go-build-cache"
+
+# - - - - - - - - - - - - - - - - - - - - - - - - -
+# Helpers
+
+# Return the latest release tag from GitHub; retries up to 3 times on transient errors
+# (rate-limit 403s are common in parallel multi-platform builds without a token).
+# Set GITHUB_TOKEN to raise the authenticated rate limit (5000 req/hr vs 60 req/hr).
+__gh_latest() {
+  local repo="$1"
+  local filter="${2:-.tag_name}"
+  ...
+}
+```
+
+Patterns to note:
+
+- Comments sit ABOVE the line they describe, never inline
+- All script-local variables carry a `CUSTOM_` prefix so a dead-variable audit can
+  distinguish them from template-provided vars
+- Version resolution queries the upstream API with retries and a pinned fallback —
+  never a hardcoded latest version
+- Everything downloaded is verified (checksum or successful `--version` run) before
+  the script exits 0
+
+## 9.2 — Stub `05-custom.sh` (from `dockersrc/alpine`)
+
+Pure OS base repos keep the generated 43-line stub untouched — header, bash
+options, `exitCode=0`, exit. A stub is template-owned: `gen-dockerfile` may
+overwrite it freely. The moment a repo adds real logic to `05-custom.sh` it becomes
+repo-owned and must never be regenerated (PART 2 ownership rules).
