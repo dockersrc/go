@@ -1,4 +1,4 @@
-# go
+## 👋 Welcome to go 🚀
 
 A Docker image that ships the **latest stable Go toolchain** (fetched from
 `go.dev` at build time) together with a complete set of tools for building,
@@ -9,7 +9,22 @@ you can opt in per build.
 
 ---
 
-## 📦 Install
+## Install my system scripts
+
+```shell
+ sudo bash -c "$(curl -q -LSsf "https://github.com/systemmgr/installer/raw/main/install.sh")"
+ sudo systemmgr --config && sudo systemmgr install scripts
+```
+
+## Automatic install/update
+
+```shell
+dockermgr update os go
+```
+
+---
+
+## 📦 Pull
 
 ```shell
 docker pull casjaysdev/go:latest
@@ -19,18 +34,23 @@ docker pull casjaysdev/go:latest
 
 ## 🐳 Docker
 
-### Default workflow — no args needed
+### Go workflow
 
-Mount your project at `/app` and run with no arguments. The container
-automatically runs the full Go workflow:
+The image has no default command: with no arguments the container stays
+running and does not build anything. Mount your project at `/app` and call
+`go-workflow`:
 
 ```
 go mod tidy  →  gofmt -w .  →  go vet ./...  →  govulncheck ./...  →  go test ./...  →  go build ./...
 ```
 
 ```shell
-docker run --rm -v "$PWD:/app" casjaysdev/go:latest
+docker run --rm -v "$PWD:/app" casjaysdev/go:latest go-workflow
 ```
+
+The workflow stops at the first failing step, prints
+`❌ FAILED: <step> (exit <code>)` and exits with that code. `gofmt -w .`
+rewrites your source files.
 
 ### Production mode
 
@@ -40,7 +60,7 @@ debug info. Applied to `go build` only — `go test` is unaffected so stack
 traces stay readable.
 
 ```shell
-docker run --rm -v "$PWD:/app" -e GO_MODE=prod casjaysdev/go:latest
+docker run --rm -v "$PWD:/app" -e GO_MODE=prod casjaysdev/go:latest go-workflow
 ```
 
 `GO_MODE=production` is also accepted. `MODE` is an alias for `GO_MODE`.
@@ -48,7 +68,7 @@ docker run --rm -v "$PWD:/app" -e GO_MODE=prod casjaysdev/go:latest
 
 ### One-shot commands
 
-Pass any command and it runs directly instead of the default workflow:
+Pass any command and it runs directly:
 
 ```shell
 # run tests only
@@ -111,7 +131,25 @@ volumes:
 
 ---
 
+## 🚦 Exit status and output
+
+- A command passed to the container runs with `exec`, so its exit status is
+  the container's.
+- Startup is quiet (`ENTRYPOINT_MESSAGE=no`), so captured output holds only
+  what your command prints.
+- Services stream errors only (`ENTRYPOINT_STREAM_LOGS=errors`).
+
+---
+
 ## 🔧 Included tools
+
+### Shell
+
+| Tool | Purpose |
+|------|---------|
+| `bash` | Shell; also `/bin/sh` |
+| `shfmt` | Shell script formatter |
+| `shellcheck` | Shell script linter |
 
 ### Go distribution
 
@@ -197,12 +235,14 @@ volumes:
 
 ## ⚙️ Environment variables
 
+### Go and `go-workflow`
+
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `GOPATH` | `/usr/local/share/go` | Workspace; declared as `VOLUME` |
+| `GOPATH` | `/usr/local/share/go` | Module cache, build cache and workspace |
 | `GOBIN` | `/usr/local/bin` | Destination for `go install` binaries |
-| `GOCACHE` | `/usr/local/share/go/cache` | Build cache (persisted in volume) |
-| `GOWORKDIR` | *(cwd / `/app`)* | Override the working directory used by `go-workflow` |
+| `GOCACHE` | `/usr/local/share/go/cache` | Build cache (inside `GOPATH`) |
+| `GOWORKDIR` | *(current directory)* | Override the working directory used by `go-workflow` |
 | `GOOS` | *(host OS)* | Target OS for cross-compilation — e.g. `linux`, `darwin`, `windows` |
 | `GOARCH` | *(host arch)* | Target architecture — e.g. `amd64`, `arm64` |
 | `CGO_ENABLED` | `0` | Static builds by default — override per build |
@@ -213,7 +253,6 @@ volumes:
 | `GO_MODE` | `development` | Build mode: `prod`/`production` or `dev`/`devel`/`development` |
 | `MODE` | *(unset)* | Alias for `GO_MODE` — `GO_MODE` takes precedence when both are set |
 | `GO_PROD` | *(unset)* | Legacy alias — `GO_PROD=1` equals `GO_MODE=prod`; superseded by `GO_MODE` |
-| `TZ` | `America/New_York` | Override at run time with `-e TZ=...` |
 
 Opt into CGO per build without changing the image:
 
@@ -229,27 +268,76 @@ Override the module proxy for a private registry:
 ```shell
 docker run --rm -v "$PWD:/app" \
   -e GOPROXY=https://goproxy.corp.internal,direct \
-  casjaysdev/go:latest
+  casjaysdev/go:latest go-workflow
 ```
 
 ---
 
-## 🗂️ PATH order
+### Container runtime
 
-```
-/usr/local/go/bin  →  /usr/local/bin  →  $GOPATH/bin  →  ...
-```
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `TZ` / `TIMEZONE` | `America/New_York` | Time zone |
+| `LANG` | `en_US.UTF-8` | Locale; `LC_ALL` follows it |
+| `ENTRYPOINT_MESSAGE` | `no` | `yes` prints the startup messages |
+| `ENTRYPOINT_STREAM_LOGS` | `errors` | `errors`: service stderr reaches the container log; `all`: stdout and stderr; `yes`: the monitor follows `/data/logs/*/*.log`; `no`: nothing |
+| `DEBUGGER` | *(unset)* | `on` traces the entrypoint, as does a `/config/.debug` file |
+| `DEBUGGER_OPTIONS` | *(unset)* | Extra `set` flags used while debugging |
+| `HEALTH_ENABLED` | `no` | Healthcheck switch |
+| `ENV_CONTAINER_NAME` | `go` | Name used in messages |
+| `CUSTOM_DNS` | *(unset)* | `yes` keeps your `/etc/resolv.conf` |
+| `DOCKER_HOST` | `unix://var/run/docker.sock` | Docker endpoint |
+| `BACKUP_DIR` | `/data/backups` | Target of the `backup` command |
+| `BACKUP_MAX_DAYS` | *(unset)* | Days of backups to keep |
+| `BACKUP_RUN_CRON` | *(unset)* | Hours between repeated backups |
 
-Baked tools (`/usr/local/bin`) always take precedence over anything installed
-at runtime into `$GOPATH/bin`, so a volume-mounted Go workspace can never
-shadow the image tools.
+Set the host name with `--hostname`, not with `-e`. For a persistent
+override, put `export` lines in `/config/env/*.sh`; those files are read
+last and win.
+
+### Services
+
+The image ships no service. These apply to `init.d` scripts you add to an
+image built from it.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `PUID`, `PGID` | *(unset)* | User and group a service runs as |
+| `START_SERVICES` | `yes` | Set to `no` once the PID file exists |
+| `CONTAINER_INIT` | `no` | `yes` initializes without running services |
+| `{APPNAME}_ENABLED` | `yes` | Any other value disables that service |
+| `ENTRYPOINT_STOP_SERVICES` | `no` | `yes` stops services cleanly on container stop or failed start |
+| `ENTRYPOINT_EXIT_ON_SERVICE_EXIT` | `no` | `yes` stops the container when a daemon exits |
+| `ENTRYPOINT_STOP_TIMEOUT` | `8` | Seconds to wait for services to stop |
+| `EXIT_ON_SERVICE_FAILURE` | `true` | Exit when two or more services fail to start |
+| `SERVICE_MONITOR_INTERVAL` | `60` | Seconds between process checks |
+| `SERVICE_FAILURE_THRESHOLD` | `3` | Missing processes that end the container |
+
+The image also sets `PHP_INI_DIR`, `PHP_BIN_DIR` and the `*_CONFIG_FILE`
+variables to `none`, which skips detection of software it does not contain,
+and `SERVICE_USES_PID=no`.
+
+### Build time
+
+| Name | Kind | Purpose |
+|------|------|---------|
+| `GITHUB_TOKEN` | build secret (`id=github_token`) | Optional; raises the GitHub API rate limit |
+
+---
+
+## 🗂️ PATH
+
+`go`, `gofmt` and the baked tools are reachable from `/usr/local/bin`.
+Login shells and `docker exec` also search `/usr/local/go/bin` and
+`$GOPATH/bin`; a command started through the entrypoint does not search
+`$GOPATH/bin`. Baked tools come before anything in `$GOPATH/bin`.
 
 ---
 
 ## 💾 Persistence
 
-Go state lives at **`/usr/local/share/go`** (declared `VOLUME`). Mount a named
-volume to persist the module cache, build cache, and any `go install`-ed tools
+Go state lives at **`/usr/local/share/go`**. The image declares no `VOLUME`;
+mount a named volume to persist the module cache, build cache, and any `go install`-ed tools
 across container rebuilds:
 
 ```shell
@@ -280,29 +368,28 @@ release builds.
 
 ---
 
-## 🛠️ Development
-
-### Prerequisites
-
-- Docker (with buildx)
-- `make`, `bash`
-
-### Build the image locally
+## Get source files
 
 ```shell
-git clone https://github.com/dockersrc/go "$HOME/Projects/github/dockersrc/go"
-cd "$HOME/Projects/github/dockersrc/go"
-docker build --tag casjaysdev/go:test .
+dockermgr download src os go
+```
+
+## Build container
+
+```shell
+git clone "https://github.com/dockersrc/go" "$HOME/Projects/github/dockersrc/go"
+cd "$HOME/Projects/github/dockersrc/go" && buildx all
 ```
 
 ---
 
 ## 📄 License
 
-MIT — see [LICENSE.md](LICENSE.md)
+See [LICENSE.md](LICENSE.md)
 
 ---
 
-🤖 [casjay](https://github.com/casjay)  
-⛵ [casjaysdev](https://github.com/casjaysdev)  
-🐳 [Docker Hub](https://hub.docker.com/u/casjaysdev)
+## Authors
+
+🤖 casjay: [Github](https://github.com/casjay) 🤖  
+⛵ casjaysdev: [Github](https://github.com/dockersrc) [Docker](https://hub.docker.com/u/casjaysdev) ⛵

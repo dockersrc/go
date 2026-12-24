@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # - - - - - - - - - - - - - - - - - - - - - - - - -
-##@Version           :  202612230654-git
+##@Version           :  202612241706-git
 # @@Author           :  Jason Hempstead
 # @@Contact          :  jason@casjaysdev.pro
 # @@License          :  WTFPL
 # @@ReadME           :  entrypoint.sh --help
 # @@Copyright        :  Copyright: (c) 2026 Jason Hempstead, Casjays Developments
-# @@Created          :  Monday, Jul 13, 2026 02:30 EDT
+# @@Created          :  Thursday, Dec 24, 2026 17:06 EST
 # @@File             :  entrypoint.sh
 # @@Description      :  Entrypoint file for go
 # @@Changelog        :  New script
@@ -21,11 +21,15 @@
 # shellcheck disable=SC1001,SC1003,SC2001,SC2003,SC2016,SC2031,SC2090,SC2115,SC2120,SC2155,SC2199,SC2229,SC2317,SC2329
 # - - - - - - - - - - - - - - - - - - - - - - - - -
 # run trap command on exit
-trap 'retVal=$?;[ "$SERVICE_IS_RUNNING" != "yes" ] && [ -f "$SERVICE_PID_FILE" ] && rm -Rf "$SERVICE_PID_FILE";exit $retVal' INT TERM
-trap 'retVal=$?;[ "$SERVICE_IS_RUNNING" != "yes" ] && [ -f "$SERVICE_PID_FILE" ] && rm -Rf "$SERVICE_PID_FILE";exit $retVal' SIGPWR 2>/dev/null || true
+trap 'retVal=$?; if [ "$SERVICE_IS_RUNNING" != "yes" ] && [ -f "$SERVICE_PID_FILE" ]; then rm -Rf "$SERVICE_PID_FILE"; fi; exit $retVal' INT TERM
+trap 'retVal=$?; if [ "$SERVICE_IS_RUNNING" != "yes" ] && [ -f "$SERVICE_PID_FILE" ]; then rm -Rf "$SERVICE_PID_FILE"; fi; exit $retVal' SIGPWR 2>/dev/null || true
 # - - - - - - - - - - - - - - - - - - - - - - - - -
 # setup debugging - https://www.gnu.org/software/bash/manual/html_node/The-Set-Builtin.html
-[ -f "/config/.debug" ] && [ -z "$DEBUGGER_OPTIONS" ] && export DEBUGGER_OPTIONS="$(<"/config/.debug")" || DEBUGGER_OPTIONS="${DEBUGGER_OPTIONS:-}"
+if [ -f "/config/.debug" ] && [ -z "$DEBUGGER_OPTIONS" ]; then
+  export DEBUGGER_OPTIONS="$(<"/config/.debug")"
+else
+  DEBUGGER_OPTIONS="${DEBUGGER_OPTIONS:-}"
+fi
 if [ "$DEBUGGER" = "on" ] || [ -f "/config/.debug" ]; then
   echo "Enabling debugging"
   set -eo pipefail
@@ -39,12 +43,19 @@ PATH="/usr/local/etc/docker/bin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin"
 # - - - - - - - - - - - - - - - - - - - - - - - - -
 # Set bash options
 SCRIPT_FILE="$0"
+VERSION="202612241706-git"
 CONTAINER_NAME="go"
 SCRIPT_NAME="${SCRIPT_FILE##*/}"
 CONTAINER_NAME="${ENV_CONTAINER_NAME:-$CONTAINER_NAME}"
 # - - - - - - - - - - - - - - - - - - - - - - - - -
 # remove whitespaces from beginning argument
-while :; do [ "$1" = " " ] && shift 1 || break; done
+while :; do
+  if [ "$1" = " " ]; then
+    shift 1
+  else
+    break
+  fi
+done
 # - - - - - - - - - - - - - - - - - - - - - - - - -
 [ "$1" = "$SCRIPT_FILE" ] && shift 1
 [ "$1" = "$SCRIPT_NAME" ] && shift 1
@@ -53,9 +64,16 @@ while :; do [ "$1" = " " ] && shift 1 || break; done
 if [ -f "/usr/local/etc/docker/functions/entrypoint.sh" ]; then
   . "/usr/local/etc/docker/functions/entrypoint.sh"
 else
-  echo "Can not load functions from /usr/local/etc/docker/functions/entrypoint.sh"
+  echo "Can not load functions from /usr/local/etc/docker/functions/entrypoint.sh" >&2
   exit 1
 fi
+# repo owned function files: defaults and an optional __entrypoint_local hook
+for set_local in "/usr/local/etc/docker/functions"/*.sh; do
+  if [ -f "$set_local" ] && [ "${set_local##*/}" != "entrypoint.sh" ]; then
+    . "$set_local"
+  fi
+done
+unset set_local
 # - - - - - - - - - - - - - - - - - - - - - - - - -
 case "$1" in
 # Help message
@@ -71,12 +89,11 @@ case "$1" in
   ;;
 esac
 # - - - - - - - - - - - - - - - - - - - - - - - - -
-# Create the default env files
-__create_env_file "/config/env/default.sh" "/root/env.sh" &>/dev/null
-# - - - - - - - - - - - - - - - - - - - - - - - - -
-# import variables from files
-for set_env in "/root/env.sh" "/usr/local/etc/docker/env"/*.sh "/config/env"/*.sh; do
-  [ -f "$set_env" ] && . "$set_env"
+# fill unset settings, then import the user files
+__set_env_defaults
+# the user files are read last so they win
+for set_env in "/config/env"/*.sh; do
+  [ ! -f "$set_env" ] || . "$set_env" || true
 done
 unset set_env
 # - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -85,8 +102,17 @@ unset set_env
 RUNAS_USER="root"
 # - - - - - - - - - - - - - - - - - - - - - - - - -
 # Set user and group from env
-SERVICE_USER="${PUID:-$SERVICE_USER}"
-SERVICE_GROUP="${PGID:-$SERVICE_GROUP}"
+# a number is an id, anything else is a name
+if [[ "$PUID" =~ ^[0-9]+$ ]]; then
+  SERVICE_UID="$PUID"
+else
+  SERVICE_USER="${PUID:-$SERVICE_USER}"
+fi
+if [[ "$PGID" =~ ^[0-9]+$ ]]; then
+  SERVICE_GID="$PGID"
+else
+  SERVICE_GROUP="${PGID:-$SERVICE_GROUP}"
+fi
 # - - - - - - - - - - - - - - - - - - - - - - - - -
 # Set user and group ID
 # set the user id
@@ -108,7 +134,7 @@ WEB_SERVER_PORT=""
 # - - - - - - - - - - - - - - - - - - - - - - - - -
 # Healthcheck variables
 # enable healthcheck [yes/no]
-HEALTH_ENABLED="yes"
+HEALTH_ENABLED="${HEALTH_ENABLED:-yes}"
 # comma separated list of processes for the healthcheck
 SERVICES_LIST="tini"
 # url endpoints: [http://localhost/health,http://localhost/test]
@@ -264,10 +290,10 @@ chmod -f 777 "/usr/local/etc/docker/exec" 2>/dev/null || true
 if [ -f "/dev/stdin" ]; then
   chmod -f 777 "/dev/stdin" 2>/dev/null || true
 fi
-if [ -f "/dev/stderr" ]; then
-  chmod -f 777 "/dev/stderr" 2>/dev/null || true
+if [ -e "/dev/stderr" ]; then
+  chmod -f 777 "/dev/stderr" || true
 fi
-if [ -f "/dev/stdout" ]; then
+if [ -e "/dev/stdout" ]; then
   chmod -f 777 "/dev/stdout" 2>/dev/null || true
 fi
 # - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -329,7 +355,8 @@ if [ "$ENTRYPOINT_FIRST_RUN" != "no" ]; then
   # if ipv6 add it to /etc/hosts
   if [ "$UPDATE_FILE_HOSTS" = "yes" ]; then
     echo "# known hostname mappings" >"/etc/hosts" 2>/dev/null || true
-    if [ -n "$(ip a 2>/dev/null | grep 'inet6.*::' || ifconfig 2>/dev/null | grep 'inet6.*::')" ]; then
+    # no grep -q: it would exit early and pipefail would report the SIGPIPE as no match
+    if ip a 2>/dev/null | grep -- 'inet6.*::' >/dev/null || ifconfig 2>/dev/null | grep -- 'inet6.*::' >/dev/null; then
       __printf_space "40" "::1" "localhost" >>"/etc/hosts" 2>/dev/null || true
       __printf_space "40" "127.0.0.1" "localhost" >>"/etc/hosts" 2>/dev/null || true
     else
@@ -422,9 +449,7 @@ if [ "$ENTRYPOINT_FIRST_RUN" != "no" ] || [ "$CONFIG_DIR_INITIALIZED" = "no" ] |
     echo "Initialized on: $INIT_DATE" >"$ENTRYPOINT_INIT_FILE" 2>/dev/null || true
   fi
   # - - - - - - - - - - - - - - - - - - - - - - - - -
-  # setup the smtp server — non-fatal; __symlink requires the target to
-  # pre-exist so __find_replace on a not-yet-created /etc/msmtprc returns 1,
-  # which kills the script under set -e if not guarded here
+  # setup the smtp server
   __setup_mta || true
   # - - - - - - - - - - - - - - - - - - - - - - - - -
   ENTRYPOINT_FIRST_RUN="no"
@@ -457,7 +482,7 @@ fi
 # Show configured listing processes
 if [ "$ENTRYPOINT_MESSAGE" = "yes" ] && [ -n "$ENV_PORTS" ]; then
   show_port=""
-  for port in $ENV_PORTS; do [ -n "$port" ] && show_port+="$(printf '%s ' "${port// /}") "; done
+  for port in $ENV_PORTS; do [ -n "$port" ] && show_port+="${port// /}  "; done
   __printf_space "40" "The following ports are open:" "$show_port"
   unset port show_port
 fi
@@ -480,9 +505,21 @@ START_SERVICES="${START_SERVICES:-yes}"
 # Determine if we should start services based on command
 # Only skip service start for the 'init' command
 SKIP_SERVICE_START="no"
-[ "$1" = "init" ] && SKIP_SERVICE_START="yes" && CONTAINER_INIT="yes"
-[ "$2" = "init" ] && SKIP_SERVICE_START="yes" && CONTAINER_INIT="yes"
+if [ "$1" = "init" ]; then
+  SKIP_SERVICE_START="yes"
+  CONTAINER_INIT="yes"
+fi
+if [ "$2" = "init" ]; then
+  SKIP_SERVICE_START="yes"
+  CONTAINER_INIT="yes"
+fi
 # - - - - - - - - - - - - - - - - - - - - - - - - -
+# the repo hook runs once, before any service starts
+if { [ $# -eq 0 ] || [ "$1 $2" = "start all" ]; } && [ ! -f "/run/.start_init_scripts.pid" ] && declare -F __entrypoint_local >/dev/null; then
+  __entrypoint_local || exit "$?"
+fi
+# - - - - - - - - - - - - - - - - - - - - - - - - -
+# Start all services if no pidfile and not skipping
 # Start all services only when no command was given at all — an explicit
 # command (exec, shell, tail, or an arbitrary program) must reach the case
 # statement below instead of being swallowed into daemon/monitor mode, even
@@ -491,7 +528,8 @@ if [ -z "$1" ]; then
   if [ "$SKIP_SERVICE_START" = "no" ]; then
     [ "$1" = "start" ] && shift 1
     [ "$1" = "all" ] && shift 1
-    rm -Rf "/run"/*/*pid 2>/dev/null || true
+    # a running supervisor still needs the pid files
+    __pid_file_alive /run/.supervisor.pid || rm -Rf "/run"/*/*pid 2>/dev/null || true
     echo "$$" >"$ENTRYPOINT_PID_FILE"
     __start_init_scripts "/usr/local/etc/docker/init.d"
     CONTAINER_INIT="${CONTAINER_INIT:-no}"
@@ -552,7 +590,7 @@ cron)
   shift 1
   __cron "$@" &
   __log_info "Cron script is running with PID: $!"
-  exit
+  exit 0
   ;;
 # backup data and config dirs
 backup)
@@ -583,9 +621,10 @@ healthcheck)
         services+=" $name"
       done
     fi
-    services="$(printf '%s\n' $services | sort -u | grep -v -- '^$')"
+    services="$(printf '%s\n' $services | sort -u)"
     for proc in $services; do
-      if [ -n "$proc" ]; then
+      # tini stands for the init, which is systemd or /init in some images
+      if [ -n "$proc" ] && [ "$proc" != "tini" ]; then
         if ! __pgrep "$proc"; then
           echo "$proc is not running" >&2
           healthStatus=$((healthStatus + 1))
@@ -618,16 +657,17 @@ healthcheck)
 ports)
   shift 1
   ports="$(__netstat -taupln 2>/dev/null | awk '{ split($4, a, ":"); if (a[2] != "") print a[2] }' | sort -uV)"
-  [ -n "$ports" ] && printf '%s\n%s\n' "The following are servers:" "$ports" | tr '\n' ' '
+  [ -n "$ports" ] && printf '%s %s ' "The following are servers:" "${ports//$'\n'/ }"
   exit $?
   ;;
   # show running processes
 procs)
   shift 1
   ps="$(__ps axco command 2>/dev/null | grep -vE -- '^(COMMAND|grep|ps)$' | sort -u)"
-  [ -n "$ps" ] && printf '%s\n%s\n' "Found the following processes" "$ps" | tr '\n' ' '
+  [ -n "$ps" ] && printf '%s %s ' "Found the following processes" "${ps//$'\n'/ }"
   exit $?
   ;;
+# Launch shell
 # Launch shell — do not shift here: "sh -c 'cmd'" / "bash -c 'cmd'" needs the
 # interpreter name kept as argv[0] for __exec_command's `exec "$@"` to work;
 # shifting it away turned "sh -c 'cmd'" into `exec -c cmd` (command not found)
@@ -663,8 +703,12 @@ start)
   export PATH="/usr/local/etc/docker/init.d:$PATH"
   if [ $# -eq 0 ]; then
     scripts="$(ls -A "/usr/local/etc/docker/init.d")"
-    [ -n "$scripts" ] && echo "$scripts" || echo "No scripts found in: /usr/local/etc/docker/init.d"
-    exit
+    if [ -n "$scripts" ]; then
+      echo "$scripts"
+    else
+      echo "No scripts found in: /usr/local/etc/docker/init.d"
+    fi
+    exit 0
   elif [ "$1" = "all" ]; then
     shift $#
     if [ "$START_SERVICES" = "yes" ]; then
@@ -682,7 +726,9 @@ start)
   if [ $# -eq 0 ]; then
     if [ ! -f "$ENTRYPOINT_PID_FILE" ]; then
       echo "$$" >"$ENTRYPOINT_PID_FILE"
-      [ "$START_SERVICES" = "no" ] && [ "$CONTAINER_INIT" = "yes" ] || __start_init_scripts "/usr/local/etc/docker/init.d"
+      if ! { [ "$START_SERVICES" = "no" ] && [ "$CONTAINER_INIT" = "yes" ]; }; then
+        __start_init_scripts "/usr/local/etc/docker/init.d"
+      fi
     fi
     __no_exit
   else
