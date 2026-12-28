@@ -150,6 +150,10 @@ volumes:
 | `bash` | Shell; also `/bin/sh` |
 | `shfmt` | Shell script formatter |
 | `shellcheck` | Shell script linter |
+| `actionlint` | GitHub Actions workflow linter |
+| `markdownlint-cli2` | Markdown linter |
+| `jq` | JSON processor |
+| `yq` | YAML and JSON processor |
 
 ### Go distribution
 
