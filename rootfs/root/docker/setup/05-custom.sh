@@ -202,6 +202,9 @@ __install_bin \
 # QEMU-emulated compilation needed here.
 
 # Strip the module download cache and ephemeral build cache from this layer
+npm install --global --no-audit --no-fund markdownlint-cli2@0.18.1
+markdownlint-cli2 --version
+
 go clean -modcache
 go clean -cache
 rm -rf "${CUSTOM_GOCACHE_BUILD}"
