@@ -82,7 +82,7 @@ ARG PHP_SERVER
 ARG SHELL_OPTS
 ARG PATH
 
-ARG PACK_LIST="bash-completion git curl wget sudo unzip iproute2 msmtp openssl jq yq-go actionlint tzdata mailcap ncurses ncurses-terminfo-base util-linux pciutils usbutils coreutils binutils findutils grep rsync zip tar tini py3-pip procps net-tools sed gawk attr readline lsof less shadow ca-certificates make openssh-client build-base gcc musl-dev pkgconf openssl-dev libffi-dev zlib-dev linux-headers protobuf protobuf-dev nodejs npm shellcheck shfmt "
+ARG PACK_LIST="bash-completion git curl wget sudo unzip iproute2 msmtp openssl jq yq-go actionlint tzdata mailcap ncurses ncurses-terminfo-base util-linux pciutils usbutils coreutils binutils findutils grep rsync zip tar tini py3-pip procps net-tools sed gawk attr readline lsof less shadow ca-certificates make openssh-client build-base gcc musl-dev pkgconf openssl-dev libffi-dev zlib-dev linux-headers protobuf protobuf-dev nodejs npm shellcheck shfmt xvfb xdotool imagemagick sway grim mesa-dri-gallium mesa-vulkan-swrast ttf-dejavu "
 
 ENV ENV=~/.profile
 ENV SHELL="/bin/sh"
