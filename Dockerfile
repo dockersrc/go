@@ -3,7 +3,7 @@
 ARG IMAGE_NAME="go"
 ARG PHP_SERVER="go"
 ARG BUILD_DATE="202612241251"
-ARG LANGUAGE="en_US.UTF-8"
+ARG LANGUAGE="C.UTF-8"
 ARG TIMEZONE="America/New_York"
 ARG WWW_ROOT_DIR="/usr/local/share/httpd/default"
 ARG PATH="/usr/local/etc/docker/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -222,6 +222,7 @@ RUN echo "Deleting unneeded files"; \
   $SHELL_OPTS; \
   pkmgr clean; \
   rm -Rf "/config" "/data" || true; \
+  mkdir -p "/config" "/data" && chmod 0777 "/config" "/data"; \
   rm -rf /etc/systemd/system/*.wants/* || true; \
   rm -rf /lib/systemd/system/systemd-update-utmp* || true; \
   rm -rf /lib/systemd/system/anaconda.target.wants/* || true; \
