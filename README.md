@@ -40,7 +40,7 @@ The image has no default command: with no arguments the container stays
 running and does not build anything. Mount your project at `/app` and call
 `go-workflow`:
 
-```
+```text
 go mod tidy  →  gofmt -w .  →  go vet ./...  →  govulncheck ./...  →  go test ./...  →  go build ./...
 ```
 
@@ -293,7 +293,7 @@ docker run --rm -v "$PWD:/app" \
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `TZ` / `TIMEZONE` | `America/New_York` | Time zone |
-| `LANG` | `en_US.UTF-8` | Locale; `LC_ALL` follows it |
+| `LANG` | `C.UTF-8` | Locale; `LC_ALL` follows it |
 | `ENTRYPOINT_MESSAGE` | `no` | `yes` prints the startup messages |
 | `ENTRYPOINT_STREAM_LOGS` | `errors` | `errors`: service stderr reaches the container log; `all`: stdout and stderr; `yes`: the monitor follows `/data/logs/*/*.log`; `no`: nothing |
 | `DEBUGGER` | *(unset)* | `on` traces the entrypoint, as does a `/config/.debug` file |
